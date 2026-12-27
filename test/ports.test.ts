@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatTable, getBindings, parseContainers } from "../src/ports.ts";
+import { describeAddresses, formatTable, getBindings, parseContainers } from "../src/ports.ts";
 
 const bindings = (ports: string, name = "app") =>
   getBindings([{ name, networks: [], ports }]);
@@ -78,4 +78,13 @@ test("formats an aligned table", () => {
       "19850/udp  web        1               10.0.0.20",
     ].join("\n"),
   );
+});
+
+test("describes addresses in plain words", () => {
+  assert.equal(describeAddresses(["0.0.0.0", "[::]"]), "all addresses");
+  assert.equal(describeAddresses(["0.0.0.0", "::"]), "all addresses");
+  assert.equal(describeAddresses([""]), "all addresses");
+  assert.equal(describeAddresses(["0.0.0.0"]), "all IPv4 addresses");
+  assert.equal(describeAddresses(["[::]"]), "all IPv6 addresses");
+  assert.equal(describeAddresses(["127.0.0.1", "10.0.0.20"]), "127.0.0.1 and 10.0.0.20 only");
 });

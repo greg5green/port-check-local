@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { formatTable, getBindings, parseContainers } from "./ports.ts";
+import { describeAddresses, formatTable, getBindings, parseContainers, type Binding } from "./ports.ts";
 
 const USAGE = `Usage: port-check [--check <port>] [file]
 
@@ -16,9 +16,35 @@ Exit codes: 0 ok / port free, 1 port in use, 2 error`;
 function parsePort(value: string): number {
   const port = Number(value);
   if (!/^\d+$/.test(value) || port < 1 || port > 65535) {
-    throw new Error(`invalid port "${value}" (expected 1-65535)`);
+    throw new Error(`"${value}" is not a valid port. Use a whole number from 1 to 65535.`);
   }
   return port;
+}
+
+function readDump(file: string): string {
+  try {
+    return readFileSync(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    throw new Error(`can't find ${file}. Create it with: docker ps --format json > ${file}`);
+  }
+}
+
+function describeCheck(port: number, users: Binding[], hostNetwork: string[], file: string): string {
+  if (users.length > 0) {
+    return [
+      `Port ${port} is in use.`,
+      ...users.map((b) =>
+        `  ${b.container} is using it for ${b.protocol.toUpperCase()} on ${describeAddresses(b.addresses)} (container port ${b.containerPort}).`),
+    ].join("\n");
+  }
+  const unpublished = `  No container in ${file} publishes it.`;
+  if (hostNetwork.length === 0) return `Port ${port} is free.\n${unpublished}`;
+  return [
+    `Port ${port} looks free, but Docker can't say for certain.`,
+    unpublished,
+    `  These containers use the host network, so Docker doesn't list their ports: ${hostNetwork.join(", ")}`,
+  ].join("\n");
 }
 
 function main(): number {
@@ -36,22 +62,19 @@ function main(): number {
   if (positionals.length > 1) throw new Error("expected at most one file");
   const port = values.check === undefined ? undefined : parsePort(values.check);
 
-  const containers = parseContainers(readFileSync(positionals[0] ?? "docker-ps.jsonl", "utf8"));
+  const file = positionals[0] ?? "docker-ps.jsonl";
+  const containers = parseContainers(readDump(file));
   const bindings = getBindings(containers);
+  // Docker reports no ports for these, so they may hold ports we can't see.
+  const hostNetwork = containers.filter((c) => c.networks.includes("host")).map((c) => c.name);
 
   if (port !== undefined) {
     const users = bindings.filter((b) => b.port === port);
-    for (const b of users) {
-      console.log(`Port ${b.port}/${b.protocol} is used by ${b.container} (${b.addresses.join(", ")})`);
-    }
-    if (users.length > 0) return 1;
-    console.log(`Port ${port} is free`);
-  } else {
-    console.log(bindings.length > 0 ? formatTable(bindings) : "No published ports.");
+    console.log(describeCheck(port, users, hostNetwork, file));
+    return users.length > 0 ? 1 : 0;
   }
 
-  // Docker reports no ports for these, so they may hold ports we can't see.
-  const hostNetwork = containers.filter((c) => c.networks.includes("host")).map((c) => c.name);
+  console.log(bindings.length > 0 ? formatTable(bindings) : "No published ports.");
   if (hostNetwork.length > 0) {
     console.error(`Note: containers on the host network may use ports not shown here: ${hostNetwork.join(", ")}`);
   }

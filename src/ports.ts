@@ -79,3 +79,13 @@ export function formatTable(bindings: Binding[]): string {
     .map((row) => row.map((cell, col) => cell.padEnd(widths[col]!)).join("  ").trimEnd())
     .join("\n");
 }
+
+/** Where a port is reachable, in plain words, e.g. "all addresses". */
+export function describeAddresses(addresses: string[]): string {
+  const ipv4 = addresses.includes("0.0.0.0");
+  const ipv6 = addresses.includes("[::]") || addresses.includes("::");
+  if (addresses.includes("") || (ipv4 && ipv6)) return "all addresses";
+  if (addresses.length === 1 && ipv4) return "all IPv4 addresses";
+  if (addresses.length === 1 && ipv6) return "all IPv6 addresses";
+  return `${addresses.join(" and ")} only`;
+}
